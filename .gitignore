@@ -1,0 +1,13 @@
+private/
+dist/
+.env
+.env.*
+*.db
+*.sqlite*
+*.pdf
+*.png
+*.log
+__pycache__/
+supabase/.temp/
+supabase/.qa-pg/
+node_modules/

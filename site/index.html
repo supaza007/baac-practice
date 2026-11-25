@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://*.supabase.co; img-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>BAAC Practice | ซ้อมสอบพนักงานการเงิน</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./config.js"></script>
+<script defer src="./cloud-auth.js"></script>
+<script defer src="./app.js"></script>
+</head>
+<body data-view="auth">
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark" aria-hidden="true">B</span><div><strong>BAAC Practice</strong><small>พนักงานการเงิน ระดับ 4</small></div></div>
+    <nav id="app-nav" aria-label="เมนูหลัก" hidden>
+      <button data-view="setup" aria-current="page"><span aria-hidden="true">▤</span> ซ้อมสอบ</button>
+      <button data-view="history"><span aria-hidden="true">◷</span> ประวัติการสอบ</button>
+      <button data-view="dashboard"><span aria-hidden="true">▥</span> แดชบอร์ด</button>
+    </nav>
+    <div class="sidebar-footer cloud-footer" id="app-account" hidden>
+      <small>บันทึกผลในบัญชี</small>
+      <button type="button" class="btn" id="sign-out">ออกจากระบบ</button>
+    </div>
+  </aside>
+  <main>
+    <div id="notice" role="status" hidden></div>
+    <div id="content" aria-busy="true">กำลังเปิด BAAC Practice…</div>
+    <noscript>เปิด JavaScript เพื่อใช้งานเว็บซ้อมสอบ</noscript>
+  </main>
+</div>
+</body>
+</html>
