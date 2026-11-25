@@ -7,6 +7,7 @@
     const configured = Boolean(origin && /^sb_publishable_[a-z0-9_-]+$/i.test(publicKey));
     const storageKey = 'baac-session:' + origin;
     let session = configured ? readSession() : null;
+    let passwordLink = readPasswordCallback();
     let sessionVersion = 0;
     let pendingRefresh;
 
@@ -28,6 +29,24 @@
             // The sign-in screen reports missing or invalid configuration.
         }
         return null;
+    }
+
+    function readPasswordCallback() {
+        const url = new URL(window.location.href);
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        const callbackFields = ['access_token', 'refresh_token', 'token_type', 'expires_in', 'expires_at',
+            'code', 'error', 'error_code', 'error_description'];
+        if (!callbackFields.some(key => fragment.has(key) || url.searchParams.has(key))) return null;
+        for (const key of [...callbackFields, 'type']) url.searchParams.delete(key);
+        window.history.replaceState(window.history.state, '', url.pathname + url.search);
+        const type = fragment.get('type');
+        const accessToken = fragment.get('access_token');
+        if (configured && ['invite', 'recovery'].includes(type)
+            && /^[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+$/i.test(accessToken ?? '')
+            && !fragment.has('error') && !fragment.has('error_code')) {
+            return {type, accessToken, verified: false};
+        }
+        return {type: 'invalid'};
     }
 
     function validSession(value) {
@@ -61,12 +80,12 @@
         if (notify) window.dispatchEvent(new CustomEvent('baac-sign-in-required'));
     }
 
-    async function post(path, body, token) {
+    async function send(method, path, body, token) {
         if (!configured) throw new Error('เว็บไซต์ยังไม่ได้ตั้งค่าการเชื่อมต่อ');
         const headers = {'Content-Type': 'application/json', apikey: publicKey};
         if (token) headers.Authorization = 'Bearer ' + token;
         const response = await fetch(origin + path, {
-            method: 'POST',
+            method,
             headers,
             body: JSON.stringify(body),
             credentials: 'omit',
@@ -82,6 +101,45 @@
             }
         }
         return {status: response.status, ok: response.ok, result};
+    }
+
+    function post(path, body, token) {
+        return send('POST', path, body, token);
+    }
+
+    async function requestPasswordReset(email) {
+        const redirect = new URL('./', window.location.href);
+        await post('/auth/v1/recover?redirect_to=' + encodeURIComponent(redirect.href), {email});
+    }
+
+    async function verifyPasswordLink() {
+        const link = passwordLink;
+        if (!link?.accessToken) throw new Error('ลิงก์ตั้งรหัสผ่านใช้ไม่ได้หรือหมดอายุ');
+        const response = await post('/functions/v1/baac-api', {path: 'auth/check', method: 'GET', body: {}}, link.accessToken);
+        if (!response.ok || response.result?.ok !== true || passwordLink !== link) {
+            throw new Error('ตรวจสอบลิงก์ตั้งรหัสผ่านไม่ได้ กรุณากลับเข้าสู่ระบบหรือลองขอลิงก์ใหม่');
+        }
+        link.verified = true;
+    }
+
+    async function setPassword(password) {
+        const link = passwordLink;
+        if (!link?.verified) throw new Error('กรุณายืนยันลิงก์ตั้งรหัสผ่านก่อน');
+        const response = await send('PUT', '/auth/v1/user', {password}, link.accessToken);
+        if (!response.ok) {
+            if ([401, 403].includes(response.status)) throw new Error('ลิงก์หมดอายุ กรุณาขอลิงก์ใหม่');
+            if (response.result?.code === 'same_password') throw new Error('กรุณาเลือกรหัสผ่านที่ต่างจากรหัสเดิม');
+            if (response.result?.code === 'weak_password') throw new Error('รหัสผ่านไม่ผ่านข้อกำหนด กรุณาตั้งรหัสผ่านที่ยาวและเดายากขึ้น');
+            throw new Error('ตั้งรหัสผ่านไม่ได้ กรุณาตรวจรหัสผ่านหรือขอลิงก์ใหม่');
+        }
+        finishPasswordSetup();
+        // The callback session is separate from a regular password sign-in.
+        void post('/auth/v1/logout?scope=local', {}, link.accessToken).catch(() => {});
+    }
+
+    function finishPasswordSetup() {
+        passwordLink = null;
+        endSession();
     }
 
     async function issueSession(grant, payload) {
@@ -183,5 +241,8 @@
         return null;
     }
 
-    window.BaacCloud = Object.freeze({configured, hasSession: () => Boolean(session), signIn, signOut, request, figureUrl});
+    window.BaacCloud = Object.freeze({
+        configured, hasSession: () => Boolean(session), signIn, signOut, request, figureUrl,
+        passwordLinkType: () => passwordLink?.type, requestPasswordReset, verifyPasswordLink, setPassword, finishPasswordSetup,
+    });
 })();

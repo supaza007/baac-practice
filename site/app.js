@@ -1174,7 +1174,24 @@ function openCloudStudy() {
     navigate('setup');
 }
 
-function showSignIn(hint = '') {
+function authPanel(title) {
+    const mark = el('span', 'B', 'mark');
+    mark.setAttribute('aria-hidden', 'true');
+    const brand = box('auth-brand', mark, box('', el('strong', 'BAAC Practice'), el('small', 'พนักงานการเงิน ระดับ 4')));
+    return box('auth-panel', brand, el('h1', title));
+}
+
+function emailInput(value = '') {
+    const email = el('input');
+    email.type = 'email';
+    email.name = 'email';
+    email.autocomplete = 'username';
+    email.required = true;
+    email.value = value;
+    return email;
+}
+
+function showSignIn(hint = '', emailValue = '', success = false) {
     state = {catalog: [], history: [], active: null};
     attempt = null;
     position = 0;
@@ -1184,10 +1201,7 @@ function showSignIn(hint = '') {
     appNav.hidden = true;
     appAccount.hidden = true;
     message();
-    const brand = box('auth-brand', el('span', 'B', 'mark'),
-        box('', el('strong', 'BAAC Practice'), el('small', 'พนักงานการเงิน ระดับ 4')));
-    brand.querySelector('.mark').setAttribute('aria-hidden', 'true');
-    const panel = box('auth-panel', brand, el('h1', 'เข้าสู่ระบบ'));
+    const panel = authPanel('เข้าสู่ระบบ');
     if (!cloud.configured) {
         const status = el('p', 'ยังไม่ได้กำหนด URL และคีย์สาธารณะของ Supabase จึงเชื่อมต่อเว็บซ้อมสอบไม่ได้', 'auth-error');
         status.setAttribute('role', 'status');
@@ -1197,18 +1211,22 @@ function showSignIn(hint = '') {
     }
 
     const form = el('form');
-    const email = el('input');
-    email.type = 'email';
-    email.autocomplete = 'username';
-    email.required = true;
+    const email = emailInput(emailValue);
     const password = el('input');
     password.type = 'password';
+    password.name = 'password';
     password.autocomplete = 'current-password';
     password.required = true;
-    const feedback = el('p', hint, 'auth-error');
-    feedback.setAttribute('role', 'alert');
+    const feedback = el('p', hint, success ? 'auth-success' : 'auth-error');
+    feedback.setAttribute('role', success ? 'status' : 'alert');
     const submit = el('button', 'เข้าสู่ระบบ', 'btn primary full');
     submit.type = 'submit';
+    const forgot = el('a', 'ลืมรหัสผ่าน', 'auth-link');
+    forgot.href = '#forgot-password';
+    forgot.addEventListener('click', event => {
+        event.preventDefault();
+        if (!submit.disabled) showPasswordReset(email.value.trim());
+    });
     form.append(field('อีเมล', email), field('รหัสผ่าน', password), feedback, submit);
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -1220,6 +1238,8 @@ function showSignIn(hint = '') {
             await cloud.signIn(email.value.trim(), password.value);
             openCloudStudy();
         } catch (error) {
+            feedback.className = 'auth-error';
+            feedback.setAttribute('role', 'alert');
             feedback.textContent = connectionMessage(error);
         } finally {
             password.value = '';
@@ -1227,9 +1247,104 @@ function showSignIn(hint = '') {
             submit.textContent = 'เข้าสู่ระบบ';
         }
     });
-    panel.append(form);
+    panel.append(form, box('auth-actions', forgot));
     setView('auth', panel);
     email.focus();
+}
+
+function showPasswordReset(emailValue) {
+    const panel = authPanel('ขอลิงก์ตั้งรหัสผ่านใหม่');
+    const form = el('form');
+    const email = emailInput(emailValue);
+    const feedback = el('p', '', 'auth-feedback');
+    feedback.setAttribute('role', 'status');
+    const submit = el('button', 'ส่งลิงก์ตั้งรหัสผ่านใหม่', 'btn primary full');
+    submit.type = 'submit';
+    const back = button('กลับเข้าสู่ระบบ', () => showSignIn('', email.value.trim()), 'btn');
+    form.append(field('อีเมลที่ใช้เข้าสู่ระบบ', email), feedback, submit);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        feedback.textContent = '';
+        submit.disabled = true;
+        submit.textContent = 'กำลังส่งคำขอ…';
+        try {
+            await cloud.requestPasswordReset(email.value.trim());
+            feedback.className = 'auth-success';
+            feedback.textContent = 'หากอีเมลนี้ใช้กับบัญชี BAAC Practice โปรดตรวจกล่องจดหมายและจดหมายขยะเพื่อเปิดลิงก์';
+        } catch (error) {
+            feedback.className = 'auth-error';
+            feedback.textContent = connectionMessage(error);
+        } finally {
+            submit.disabled = false;
+            submit.textContent = 'ส่งลิงก์ตั้งรหัสผ่านใหม่';
+        }
+    });
+    panel.append(form, box('auth-actions', back));
+    setView('auth', panel);
+    email.focus();
+}
+
+async function showPasswordSetup(type) {
+    const panel = authPanel(type === 'invite' ? 'ตั้งรหัสผ่านครั้งแรก' : 'ตั้งรหัสผ่านใหม่');
+    const feedback = el('p', 'กำลังตรวจสอบลิงก์…', 'auth-feedback');
+    feedback.setAttribute('role', 'status');
+    const back = button('กลับเข้าสู่ระบบ', () => {
+        cloud.finishPasswordSetup();
+        showSignIn();
+    });
+    panel.append(feedback, box('auth-actions', back));
+    setView('auth', panel);
+    try {
+        await cloud.verifyPasswordLink();
+    } catch (error) {
+        feedback.className = 'auth-error';
+        feedback.textContent = connectionMessage(error);
+        if (error.name === 'TypeError') {
+            panel.append(button('ตรวจลิงก์อีกครั้ง', () => showPasswordSetup(type), 'btn'));
+        }
+        return;
+    }
+    if (!panel.isConnected) return;
+
+    const form = el('form');
+    const password = el('input');
+    const confirmation = el('input');
+    password.name = 'password';
+    confirmation.name = 'confirmation';
+    password.type = confirmation.type = 'password';
+    password.autocomplete = confirmation.autocomplete = 'new-password';
+    password.required = confirmation.required = true;
+    const submit = el('button', 'บันทึกรหัสผ่าน', 'btn primary full');
+    submit.type = 'submit';
+    feedback.className = 'auth-error';
+    feedback.setAttribute('role', 'alert');
+    feedback.textContent = '';
+    form.append(field('รหัสผ่านใหม่', password), field('พิมพ์รหัสผ่านใหม่อีกครั้ง', confirmation), feedback, submit);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        if (password.value !== confirmation.value) {
+            feedback.textContent = 'รหัสผ่านทั้งสองช่องต้องตรงกัน';
+            confirmation.focus();
+            return;
+        }
+        feedback.textContent = '';
+        password.disabled = confirmation.disabled = submit.disabled = back.disabled = true;
+        submit.textContent = 'กำลังบันทึก…';
+        try {
+            await cloud.setPassword(password.value);
+            showSignIn('บันทึกรหัสผ่านแล้ว เข้าสู่ระบบด้วยรหัสผ่านใหม่ได้เลย', '', true);
+        } catch (error) {
+            feedback.textContent = connectionMessage(error);
+        } finally {
+            password.value = confirmation.value = '';
+            password.disabled = confirmation.disabled = submit.disabled = back.disabled = false;
+            submit.textContent = 'บันทึกรหัสผ่าน';
+        }
+    });
+    panel.insertBefore(form, back.parentElement);
+    password.focus();
 }
 
 document.querySelectorAll('nav button').forEach(node => {
@@ -1242,5 +1357,8 @@ signOutControl.addEventListener('click', async () => {
 });
 window.addEventListener('baac-sign-in-required', () => showSignIn('หมดเวลาการลงชื่อเข้าใช้ กรุณาเข้าสู่ระบบอีกครั้ง'));
 setInterval(updateTimer, 350);
-if (cloud.configured && cloud.hasSession()) openCloudStudy();
+const passwordLink = cloud.passwordLinkType();
+if (passwordLink === 'invite' || passwordLink === 'recovery') showPasswordSetup(passwordLink);
+else if (passwordLink === 'invalid' && cloud.configured) showSignIn('ลิงก์ตั้งรหัสผ่านใช้ไม่ได้หรือหมดอายุ กรุณาขอลิงก์ใหม่');
+else if (cloud.configured && cloud.hasSession()) openCloudStudy();
 else showSignIn();

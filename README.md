@@ -5,15 +5,18 @@
 ## เตรียม Supabase
 
 1. สร้างโปรเจกต์ `baac-practice` แยกจากโปรเจกต์อื่น เลือกแผน Free หากองค์กรมีโควตาว่าง
-2. เพิ่มบัญชีผู้ใช้ใน Authentication → Users สำหรับล็อกอินหน้าเว็บ ปิดการสมัครสมาชิกผ่านหน้าเว็บ และเก็บ UUID ของผู้ใช้ที่เพิ่ม
+2. เพิ่มบัญชีเจ้าของเว็บใน Authentication → Users โดยใช้อีเมลสมาชิกทีม Supabase หากต้องการใช้อีเมลสำหรับตั้งรหัสผ่านผ่าน SMTP เริ่มต้น แล้วเก็บ UUID ของบัญชีนี้ ตั้งรหัสเริ่มต้นแบบสุ่มและให้เจ้าของตั้งรหัสของตัวเองจากหน้าเว็บ
 3. ใช้ Supabase CLI ในโฟลเดอร์นี้ เชื่อมเฉพาะ Project Ref ของโปรเจกต์ BAAC
 
    ```powershell
    npx.cmd --yes supabase@3.4.0 login
-   npx.cmd --yes supabase@3.4.0 link --project-ref <project-ref>
-   npx.cmd --yes supabase@3.4.0 db push
-   npx.cmd --yes supabase@3.4.0 secrets set --project-ref <project-ref> BAAC_OWNER_ID=<owner-uuid> BAAC_WEB_ORIGIN=https://supaza007.github.io
-   npx.cmd --yes supabase@3.4.0 functions deploy baac-api --project-ref <project-ref> --use-api
+   npx.cmd --yes supabase@3.4.0 link --project-ref $baacProjectRef
+   npx.cmd --yes supabase@3.4.0 db push "--remote=$baacProjectRef" --dry-run
+   npx.cmd --yes supabase@3.4.0 db push "--remote=$baacProjectRef"
+   npx.cmd --yes supabase@3.4.0 config diff "--remote=$baacProjectRef"
+   npx.cmd --yes supabase@3.4.0 config push "--remote=$baacProjectRef"
+   npx.cmd --yes supabase@3.4.0 secrets set "--remote=$baacProjectRef" "BAAC_OWNER_ID=$baacOwnerId" BAAC_WEB_ORIGIN=https://supaza007.github.io
+   npx.cmd --yes supabase@3.4.0 functions deploy baac-api "--remote=$baacProjectRef" --use-api
    ```
 
    Migration สร้างตารางที่มี Row Level Security และ Storage bucket แบบ private ฟังก์ชันตรวจตัวตนและ UUID เจ้าของทุกครั้งที่เรียกข้อมูล
@@ -23,7 +26,7 @@
    ```powershell
    $baacTransfer = Join-Path ([IO.Path]::GetTempPath()) ('baac-transfer-' + [Guid]::NewGuid())
    python -B scripts/transfer_bank.py export --output $baacTransfer
-   python -B scripts/transfer_bank.py import --input $baacTransfer --project-ref <project-ref> --owner <owner-uuid>
+   python -B scripts/transfer_bank.py import --input $baacTransfer --project-ref $baacProjectRef --owner $baacOwnerId
    Remove-Item Env:SUPABASE_SERVICE_ROLE_KEY
    ```
 
@@ -33,7 +36,8 @@
 
 1. ตั้ง `SUPABASE_URL` และ `SUPABASE_PUBLISHABLE_KEY` ในโปรเซสที่บิลด์ โดยใช้ URL และ publishable key จากโปรเจกต์ BAAC
 2. รัน `node build-pages.mjs` แล้วคัดลอกไฟล์ที่สร้างทั้ง 6 รายการจาก `dist` ไปที่ `docs` ของสาขา `main` จากนั้นตั้ง GitHub Pages ให้เผยแพร่จาก `main` และ `/docs`
-3. เปิดเว็บจากมือถือและคอมพิวเตอร์ด้วยบัญชีเดียวกัน ลองเลือกหมวดและจำนวนข้อ เริ่มจับเวลา ตอบข้อที่ใช้ภาพ ส่งข้อสอบ และตรวจประวัติกับแดชบอร์ดทั้งสองเครื่อง ตรวจตัวเลือกยืนยันสองขั้นของปุ่มล้างประวัติด้วยบัญชีทดสอบก่อนใช้กับประวัติจริง
+3. เปิดเว็บแล้วเลือกตั้งรหัสผ่านหรือขอลิงก์ใหม่ จากนั้นใช้อีเมลบัญชีเจ้าของ ลิงก์ที่ส่งจาก Supabase จะกลับมาที่เว็บ BAAC เพื่อให้เจ้าของตั้งรหัสผ่านในเบราว์เซอร์
+4. เปิดเว็บจากมือถือและคอมพิวเตอร์ด้วยบัญชีเดียวกัน ลองเลือกหมวดและจำนวนข้อ เริ่มจับเวลา ตอบข้อที่ใช้ภาพ ส่งข้อสอบ และตรวจประวัติกับแดชบอร์ดทั้งสองเครื่อง ตรวจตัวเลือกยืนยันสองขั้นของปุ่มล้างประวัติด้วยบัญชีทดสอบก่อนใช้กับประวัติจริง
 
 ไฟล์สาธารณะมีเฉพาะโค้ดและ publishable key ฐานข้อสอบ เฉลย ภาพประกอบ และประวัติอยู่ใน Supabase ส่วนไฟล์ PDF, SQLite และ server key เก็บเป็นข้อมูลส่วนตัว
 

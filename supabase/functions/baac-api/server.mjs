@@ -120,6 +120,7 @@ async function present(db, attempt, now) {
 }
 
 async function route(db, owner, {method, path, body}) {
+    if (method === 'GET' && path === 'auth/check') return {ok: true};
     if (method === 'GET' && path === 'overview') {
         const [{value, now}, bank, curriculum] = await Promise.all([
             db.session(owner, 'overview'), db.bank(), db.curriculum(),

@@ -454,7 +454,11 @@ body[data-view="auth"] main { display: grid; min-height: 100vh; align-content: c
     color: var(--ink);
 }
 .auth-error { color: #8e3026; }
-.auth-error:empty { display: none; }
+.auth-feedback { color: var(--muted); }
+.auth-success { color: var(--green); }
+.auth-error:empty, .auth-feedback:empty, .auth-success:empty { display: none; }
+.auth-actions { margin-top: 14px; text-align: center; }
+.auth-link { color: var(--green); text-underline-offset: 3px; }
 .cloud-footer { display: grid; gap: 7px; }
 .cloud-footer .btn { justify-self: start; }
 @media (max-width: 800px) {

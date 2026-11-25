@@ -1,4 +1,9 @@
 project_id = "baac-practice"
 
+[auth]
+site_url = "https://supaza007.github.io/baac-practice/"
+additional_redirect_urls = ["https://supaza007.github.io/baac-practice/"]
+enable_signup = false
+
 [functions.baac-api]
 verify_jwt = true
