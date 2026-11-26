@@ -84,6 +84,7 @@ function supabase({projectUrl, serviceKey, fetcher}) {
         session: (owner, action, data = {}, attempt = null) => call('/rest/v1/rpc/baac_session', {
             p_owner: owner, p_action: action, p_attempt: attempt, p_data: data,
         }),
+        overview: owner => call('/rest/v1/rpc/baac_overview', {p_owner: owner}),
         deleteAttempt: (owner, attempt) => call('/rest/v1/rpc/baac_delete_attempt', {
             p_owner: owner, p_attempt: attempt,
         }),
@@ -126,7 +127,7 @@ async function route(db, owner, {method, path, body}) {
     if (method === 'GET' && path === 'auth/check') return {ok: true};
     if (method === 'GET' && path === 'overview') {
         const [{value, now}, bank, curriculum] = await Promise.all([
-            db.session(owner, 'overview'), db.bank(), db.curriculum(),
+            db.overview(owner), db.bank(), db.curriculum(),
         ]);
         const active = value.active ? await present(db, value.active, now) : null;
         return {...buildOverview(bank, curriculum), history: value.history, active, now};

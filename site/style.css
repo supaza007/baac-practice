@@ -42,6 +42,7 @@ small,.muted{color:var(--muted)}
 .topic-row .category{flex:1;min-width:0;border:0}
 .topic-row .category span{overflow-wrap:anywhere}
 .topic-inventory{margin-left:auto;flex-shrink:0;text-align:right}
+.practice-count{display:block;color:#315888}
 .topic-children{margin-left:11px;padding-left:12px;border-left:1px solid var(--line)}
 .set-filter{margin:7px 0 12px;padding:9px 11px;border:1px solid var(--line);border-radius:8px}
 .set-filter summary{cursor:pointer;color:var(--green);font-weight:bold;font-size:14px}
@@ -85,7 +86,10 @@ input[type="number"],input[type="text"],select{padding:8px;border:1px solid #bfc
 .pdf-figure figcaption{font-size:13px;margin-top:5px}
 .option{border:1px solid var(--line);border-radius:9px;display:flex;gap:10px;align-items:start;padding:11px;margin:8px 0;overflow-wrap:anywhere}
 .option.selected,.option.correct{background:var(--soft);border-color:#83b799}
+.option.practice-selected{background:#f0f6ff;border-color:#92b3e0}
 .option.wrong{background:#fff0ed;border-color:#e4a79b}
+.practice-feedback{margin-top:14px;padding:12px;border:1px solid #dce7f6;border-radius:9px;background:#f8fbff}
+.practice-feedback p:first-child{margin-top:0}
 .choice{font-weight:bold;color:var(--green)}
 label.option:has(.choice-figure){align-items:center;cursor:pointer}
 .choice-figure{display:block;max-width:100%;min-width:0;height:auto;object-fit:contain}
@@ -107,6 +111,7 @@ progress{width:100%;height:12px;accent-color:var(--green)}
 .badge{font-size:13px;background:var(--soft);color:var(--deep);border-radius:6px;padding:3px 7px}
 .badge.low{background:#ffebdf;color:#8b412a}
 .badge.neutral{background:#edf1ef;color:var(--muted)}
+.badge.practice{background:#eaf2ff;color:#315888}
 .result-topic{justify-content:space-between;gap:8px}
 .topic-subject{margin-top:12px;background:var(--soft);padding:10px;border-radius:8px}
 .topic-depth-3{padding-inline-start:12px}

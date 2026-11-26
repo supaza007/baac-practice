@@ -7,6 +7,7 @@ const appAccount = document.querySelector('#app-account');
 const signOutControl = document.querySelector('#sign-out');
 const cloud = window.BaacCloud;
 const labels = 'กขคงจ';
+const practiceLabel = 'ข้อซ้อมไม่คิดคะแนน';
 let state = {catalog: [], history: [], active: null};
 let attempt = null;
 let position = 0;
@@ -89,7 +90,7 @@ function curriculumCatalog() {
     const items = new Map();
     for (const item of state.catalog) {
         if (item.id) {
-            items.set(item.id, item);
+            items.set(item.id, {...item, count: item.count + (item.unscored ?? 0)});
         } else {
             // Keep pages usable while a previously started server is still running.
             const parent = 'legacy-' + item.group;
@@ -107,6 +108,10 @@ function curriculumNames(ids, catalog) {
 
 function questionCurriculum(question) {
     return question.curriculum?.length ? question.curriculum : [question.category];
+}
+
+function isUnscored(question) {
+    return question.unscored === true || question.correct === null;
 }
 
 function setup(preselected) {
@@ -177,6 +182,7 @@ function setup(preselected) {
             minutes: minutes.valueAsNumber,
             accuracy_sets,
             preset: usingPreset,
+            include_unscored: true,
         };
     }
 
@@ -253,6 +259,7 @@ function setup(preselected) {
             input.indeterminate = !input.checked && [...chosen].some(child => parentsById.get(child).includes(id));
             input.disabled = !capacity && !input.checked;
             inventory.textContent = capacity + ' ข้อ' + (item.review ? ' · พักตรวจ ' + item.review : '');
+            if (item.unscored) inventory.append(el('small', 'รวมข้อซ้อม ' + item.unscored, 'practice-count'));
         }
         const minimum = Math.max(1, topics.length);
         const maximum = Math.max(1, Math.min(500, available));
@@ -375,6 +382,7 @@ function setup(preselected) {
         form.append(el('h3', 'ตั้งค่าตามขอบเขตการสอบ'), defaults);
     }
     form.append(field('จำนวนข้อ', count), field('เวลา (นาที)', minutes), availability,
+        ...(roots.some(root => root.unscored) ? [el('small', 'จำนวนข้ออาจรวมข้อซ้อมไม่คิดคะแนน', 'muted')] : []),
         ...(supportsPlan ? [preview] : []), submit);
     count.addEventListener('input', () => {
         usingPreset = false;
@@ -535,6 +543,7 @@ function exam() {
     const q = attempt.questions[position];
     const catalog = curriculumCatalog();
     const total = attempt.questions.length;
+    const practiceCount = attempt.questions.filter(isUnscored).length;
     const choices = el('fieldset');
     choices.append(el('legend', 'เลือกคำตอบ'));
     q.options.forEach((_, index) => {
@@ -574,14 +583,18 @@ function exam() {
         const answered = attempt.answers[index] !== undefined;
         const tile = button(index + 1, () => { position = index; exam(); },
             'tile' + (answered ? ' answered' : '') + (flagged ? ' flagged' : '') + (index === position ? ' current' : ''));
-        tile.setAttribute('aria-label', 'ข้อ ' + (index + 1) + (answered ? ' ตอบแล้ว' : ' ยังว่าง') + (flagged ? ' ปักธง' : ''));
+        tile.setAttribute('aria-label', 'ข้อ ' + (index + 1) + (answered ? ' ตอบแล้ว' : ' ยังว่าง')
+            + (flagged ? ' ปักธง' : '') + (isUnscored(item) ? ' ' + practiceLabel : ''));
         if (index === position) tile.setAttribute('aria-current', 'step');
         grid.append(tile);
     });
     const side = box('card exam-index', el('h2', 'ข้อสอบทั้งหมด'),
         el('p', 'ตอบแล้ว ' + Object.keys(attempt.answers).length + ' จาก ' + total + ' ข้อ', 'muted'),
+        ...(practiceCount ? [el('small', practiceLabel + ' ' + practiceCount + ' ข้อ', 'muted')] : []),
         groups, button('ส่งข้อสอบ', confirmFinish, 'btn primary full'));
-    const question = box('card', box('between', el('span', curriculumNames(questionCurriculum(q), catalog), 'badge'),
+    const badges = box('row', el('span', curriculumNames(questionCurriculum(q), catalog), 'badge'));
+    if (isUnscored(q)) badges.append(el('span', practiceLabel, 'badge practice'));
+    const question = box('card', box('between', badges,
         button(attempt.flags[position] ? 'เอาธงออก' : 'ปักธงข้อนี้', () => act(() => change('flag', !attempt.flags[position])))),
         questionReference(q), ...questionContent(q), choices, box('between', previous, clear, next));
     setView('exam', box('head between', el('h1', 'ข้อ ' + (position + 1) + ' / ' + total), timer), box('layout', question, side));
@@ -627,9 +640,14 @@ function metric(label, value) {
     return box('card metric', el('small', label), el('strong', value));
 }
 
+function examScoreText(correct, total) {
+    return total ? correct + ' / ' + total : 'ไม่มีคะแนน';
+}
+
 function resultTopics(data, catalog) {
     const topics = new Map();
     data.questions.forEach((q, index) => {
+        if (isUnscored(q)) return;
         const path = questionCurriculum(q);
         const selected = data.answers[index];
         path.forEach((id, depth) => {
@@ -647,8 +665,12 @@ function resultTopics(data, catalog) {
 }
 
 function resultBreakdown(topics, catalog, showMissed) {
-    const panel = box('card', el('h2', 'ผลสอบแยกตามวิชาและหมวด'),
-        el('small', 'ขึ้น “ควรฝึกเพิ่ม” เมื่อถูกต่ำกว่า 60% และมีข้อสอบในหัวข้อนั้นอย่างน้อย 5 ข้อ', 'muted'));
+    const panel = box('card', el('h2', 'ผลสอบแยกตามวิชาและหมวด'));
+    if (!topics.length) {
+        panel.append(el('p', 'รอบนี้ไม่มีข้อที่คิดคะแนน', 'muted'));
+        return panel;
+    }
+    panel.append(el('small', 'ขึ้น “ควรฝึกเพิ่ม” เมื่อถูกต่ำกว่า 60% และมีข้อที่คิดคะแนนในหัวข้อนั้นอย่างน้อย 5 ข้อ', 'muted'));
     for (const topic of topics) {
         const rate = percentage(topic.correct, topic.total);
         const weak = topic.total >= 5 && topic.correct / topic.total < .6;
@@ -669,16 +691,40 @@ function resultBreakdown(topics, catalog, showMissed) {
     return panel;
 }
 
+function unscoredFeedback(question, selected) {
+    const answer = selected === undefined ? 'เว้นว่าง' : 'ตัวเลือก ' + optionLabel(question, selected);
+    const printed = typeof question.source_answer_label === 'string'
+        ? /^([กขคงจ])\.?$/.exec(question.source_answer_label.trim())?.[1]
+        : undefined;
+    return box('practice-feedback', el('p', 'คำตอบของคุณ · ' + answer),
+        el('p', printed ? 'ตัวเลือกเฉลยที่พิมพ์ไว้ในต้นฉบับ · ' + printed : 'ต้นฉบับไม่ระบุตัวเลือกเฉลย'),
+        ...(question.review_reason ? [el('p', question.review_reason, 'muted')] : []),
+        ...pdfFigures(question.answer_images, 'ภาพเฉลยตามต้นฉบับ'));
+}
+
 function results(data) {
     const catalog = curriculumCatalog();
-    const total = data.questions.length;
-    const answered = Object.keys(data.answers).length;
-    const correct = data.questions.filter((q, index) => data.answers[index] === q.correct).length;
-    const summary = box('metrics', metric('คะแนน', correct + ' / ' + total),
-        metric('ตอบถูก', percentage(correct, total) + '%'), metric('ตอบผิด', answered - correct),
-        metric('เว้นว่าง', total - answered), metric('เวลาที่ใช้', duration(data.finished - data.started)));
+    const score = {total: 0, answered: 0, correct: 0, practice: 0};
+    data.questions.forEach((question, index) => {
+        if (isUnscored(question)) {
+            score.practice++;
+            return;
+        }
+        score.total++;
+        const selected = data.answers[index];
+        if (selected !== undefined) {
+            score.answered++;
+            if (selected === question.correct) score.correct++;
+        }
+    });
+    const {total, answered, correct, practice} = score;
+    const summary = box('metrics', metric('คะแนน', examScoreText(correct, total)),
+        metric('ตอบถูก', total ? percentage(correct, total) + '%' : '—'), metric('ตอบผิด', answered - correct),
+        metric('เว้นว่าง', total - answered), metric('เวลาที่ใช้', duration(data.finished - data.started)),
+        ...(practice ? [metric(practiceLabel, practice)] : []));
     const topics = resultTopics(data, catalog);
-    const filter = select([['all', 'ทุกข้อ'], ['missed', 'ข้อผิดและข้อเว้นว่าง'], ['wrong', 'เฉพาะข้อผิด'], ['blank', 'เฉพาะข้อเว้นว่าง']]);
+    const filter = select([['all', 'ทุกข้อ'], ['missed', 'ข้อผิดและข้อเว้นว่าง'], ['wrong', 'เฉพาะข้อผิด'], ['blank', 'เฉพาะข้อเว้นว่าง'],
+        ...(practice ? [['practice', practiceLabel]] : [])]);
     const topicFilter = select([['', 'ทุกหมวด'], ...topics.map(topic => [topic.id, curriculumNames(topic.path, catalog)])]);
     const reviews = box('reviews');
     const reviewHeader = box('between item', el('h2', 'ทบทวนคำตอบ'),
@@ -688,23 +734,34 @@ function results(data) {
         data.questions.forEach((q, index) => {
             const selected = data.answers[index];
             const blank = selected === undefined;
-            const right = selected === q.correct;
+            const unscored = isUnscored(q);
+            const right = !unscored && !blank && selected === q.correct;
             const path = questionCurriculum(q);
             if (topicFilter.value && !path.includes(topicFilter.value)) return;
+            if (unscored ? !['all', 'practice'].includes(filter.value) : filter.value === 'practice') return;
             if ((filter.value === 'wrong' && (blank || right)) || (filter.value === 'blank' && !blank)
                 || (filter.value === 'missed' && right)) return;
+            const badge = unscored ? el('span', practiceLabel, 'badge practice')
+                : el('span', blank ? 'เว้นว่าง' : right ? 'ตอบถูก' : 'ตอบผิด', 'badge' + (right ? '' : ' low'));
             const item = box('card', box('between', el('strong', 'ข้อ ' + (index + 1) + ' · ' + curriculumNames(path, catalog)),
-                el('span', blank ? 'เว้นว่าง' : right ? 'ตอบถูก' : 'ตอบผิด', 'badge' + (right ? '' : ' low'))),
-                questionReference(q, true), ...questionContent(q));
+                badge), questionReference(q, true), ...questionContent(q));
             q.options.forEach((_, i) => {
+                if (unscored) {
+                    item.append(box('option' + (i === selected ? ' practice-selected' : ''), ...optionContents(q, i)));
+                    return;
+                }
                 const klass = i === q.correct ? ' correct' : i === selected ? ' wrong' : '';
                 item.append(box('option' + klass, ...optionContents(q, i),
                     ...((i === selected || i === q.correct) ? [el('small', (i === selected ? 'คำตอบของคุณ' : '') +
                         (i === selected && i === q.correct ? ' · ' : '') + (i === q.correct ? 'เฉลย' : ''))] : [])));
             });
-            item.append(...(q.editorial_note ? [el('p', 'ปรับจากต้นฉบับ · ' + q.editorial_note, 'muted')] : []),
-                ...(q.image_only ? [] : [el('p', q.explanation || 'ต้นฉบับระบุคำตอบโดยไม่มีคำอธิบาย')]),
-                ...pdfFigures(q.answer_images, 'เฉลยจากต้นฉบับ'));
+            if (unscored) {
+                item.append(unscoredFeedback(q, selected));
+            } else {
+                item.append(...(q.editorial_note ? [el('p', 'ปรับจากต้นฉบับ · ' + q.editorial_note, 'muted')] : []),
+                    ...(q.image_only ? [] : [el('p', q.explanation || 'ต้นฉบับระบุคำตอบโดยไม่มีคำอธิบาย')]),
+                    ...pdfFigures(q.answer_images, 'เฉลยจากต้นฉบับ'));
+            }
             reviews.append(item);
         });
         if (!reviews.childElementCount) reviews.append(box('card', el('p', 'ไม่มีข้อในตัวกรองนี้')));
@@ -823,7 +880,8 @@ function confirmDeleteHistory(row, info) {
     const finished = date(row.finished);
     const title = el('h2', 'ลบรอบสอบนี้');
     title.id = 'delete-history-title';
-    const description = el('p', finished + ' · คะแนน ' + info.correct + ' / ' + info.total);
+    const score = info.total ? 'คะแนน ' + examScoreText(info.correct, info.total) : 'ไม่มีคะแนน';
+    const description = el('p', finished + ' · ' + score + (row.unscored ? ' · ' + practiceLabel + ' ' + row.unscored + ' ข้อ' : ''));
     description.id = 'delete-history-description';
     const warning = el('p', 'ผลรอบนี้จะถูกนำออกจากประวัติและการคำนวณสถิติในแดชบอร์ด การลบนี้ย้อนกลับไม่ได้', 'muted');
     warning.id = 'delete-history-warning';
@@ -914,8 +972,9 @@ function history() {
         remove.setAttribute('aria-label', 'ลบรอบนี้ ' + date(row.finished));
         list.append(box('between item history-row', box('', el('strong', date(row.finished)),
             el('p', row.categories.length === 1 ? curriculumNames(row.categories, catalog) : 'สอบรวม ' + row.categories.length + ' หมวด', 'muted'),
-            el('small', 'ใช้เวลา ' + duration(row.finished - row.started) + ' · เว้นว่าง ' + (info.total - info.answered) + ' ข้อ')),
-            box('row history-actions', el('strong', info.correct + ' / ' + info.total), button('ดูผลสอบ',
+            el('small', 'ใช้เวลา ' + duration(row.finished - row.started) + ' · เว้นว่าง ' + (info.total - info.answered) + ' ข้อ'
+                + (row.unscored ? ' · ' + practiceLabel + ' ' + row.unscored + ' ข้อ' : ''))),
+            box('row history-actions', el('strong', examScoreText(info.correct, info.total)), button('ดูผลสอบ',
                 () => act(async () => results(await api('attempts/' + row.id)))), remove)));
     });
     setView('history', heading('ประวัติการสอบ', 'เปิดผลและทบทวนคำตอบของแต่ละรอบ'), list);
@@ -954,15 +1013,15 @@ function topicResults(rows, catalog) {
 }
 
 function createTrend(rows) {
-    const values = rows.slice(0, 10).reverse().map(row => {
+    const values = rows.map(row => {
         const score = totals(row.stats);
         return {...row, score, rate: percentage(score.correct, score.total)};
-    });
+    }).filter(row => row.score.total).slice(0, 10).reverse();
     const latest = values.at(-1);
-    const panel = dashboardPanel('แนวโน้มคะแนน', 'คะแนนเทียบกับจำนวนข้อทั้งหมดในแต่ละรอบ',
+    const panel = dashboardPanel('แนวโน้มคะแนน', 'คะแนนเทียบกับจำนวนข้อที่คิดคะแนนในแต่ละรอบ',
         latest ? el('span', 'ล่าสุด ' + latest.rate + '%', 'dash-panel-badge') : null);
     if (!latest) {
-        panel.append(el('p', 'ยังไม่มีผลสอบในช่วงที่เลือก', 'dash-empty'));
+        panel.append(el('p', rows.length ? 'รอบที่เลือกไม่มีข้อที่คิดคะแนน' : 'ยังไม่มีผลสอบในช่วงที่เลือก', 'dash-empty'));
         return {panel};
     }
 
@@ -1157,11 +1216,12 @@ function createRecent(rows, catalog) {
         const score = totals(row.stats);
         const label = row.categories.length === 1 ? catalog.get(row.categories[0])?.label ?? row.categories[0]
             : 'สอบรวม ' + row.categories.length + ' หมวด';
-        const scoreButton = button(percentage(score.correct, score.total) + '%',
+        const scoreButton = button(score.total ? percentage(score.correct, score.total) + '%' : 'ไม่มีคะแนน',
             () => act(async () => results(await api('attempts/' + row.id))), 'btn dash-attempt-score');
         scoreButton.setAttribute('aria-label', 'ดูผลสอบ ' + date(row.finished));
         list.append(box('dash-attempt', box('', el('strong', label),
-            el('small', date(row.finished) + ' · ' + duration(row.finished - row.started))), scoreButton));
+            el('small', date(row.finished) + ' · ' + duration(row.finished - row.started)
+                + (row.unscored ? ' · ' + practiceLabel + ' ' + row.unscored + ' ข้อ' : ''))), scoreButton));
     }
     panel.append(list);
     return panel;
@@ -1198,8 +1258,8 @@ function dashboard() {
             button('เริ่มซ้อมสอบ', () => navigate('setup'), 'btn primary')));
     const metrics = box('dash-kpis',
         dashboardKpi('◷', 'สอบเสร็จ', rows.length, 'รอบในช่วงที่เลือก', 'blue'),
-        dashboardKpi('↗', 'คะแนนรวมทุกข้อ', percent(sum.correct), sum.correct + ' ข้อถูก จาก ' + sum.total + ' ข้อ', 'teal'),
-        dashboardKpi('▤', 'ตอบแล้ว', sum.answered, 'จาก ' + sum.total + ' ข้อที่ได้รับ', 'violet'),
+        dashboardKpi('↗', 'คะแนนรวม', percent(sum.correct), sum.correct + ' ข้อถูก จาก ' + sum.total + ' ข้อที่คิดคะแนน', 'teal'),
+        dashboardKpi('▤', 'ตอบแล้ว', sum.answered, 'จาก ' + sum.total + ' ข้อที่คิดคะแนน', 'violet'),
         dashboardKpi('◌', 'ข้อที่เว้นว่าง', percent(blank), 'เว้นว่าง ' + blank + ' ข้อ', 'amber'));
     const trend = createTrend(rows);
     const page = box('dashboard-page', header, metrics,

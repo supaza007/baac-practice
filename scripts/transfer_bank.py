@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from hashlib import sha256
@@ -23,7 +22,7 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from app import InputError, attempt_topics, decode, question_references, validate_backup, validate_figures
+from app import InputError, attempt_topics, decode, has_unscored_source, question_references, validate_backup, validate_figures
 from taxonomy import CURRICULUM, classify, path_for
 
 
@@ -135,7 +134,8 @@ def validate_snapshot(snapshot):
         if (row['id'] != question['id'] or row['category'] != question['category']
                 or not isinstance(row['enabled'], bool) or not path or path != path_for(path[-1])
                 or not isinstance(options, list)
-                or (row['enabled'] and (type(correct) is not int or not 0 <= correct < len(options)))):
+                or (row['enabled'] and not ((type(correct) is int and 0 <= correct < len(options))
+                                            or has_unscored_source(question)))):
             raise ValueError(f'Invalid bank question {row["id"]}.')
         if question.get('context_id') and question['context_id'] not in context_ids:
             raise ValueError(f'Question {row["id"]} refers to a missing passage.')
@@ -318,8 +318,10 @@ def import_snapshot(directory, supabase, owner=None, *, bank_only=False):
 
 
 def print_summary(snapshot):
-    counts = Counter(row['enabled'] for row in snapshot['questions'])
-    print(f'{counts[True]} ready questions, {counts[False]} held questions, '
+    rows = snapshot['questions']
+    held = sum(not row['enabled'] for row in rows)
+    unscored = sum(row['enabled'] and row['data']['correct'] is None for row in rows)
+    print(f'{len(rows) - held - unscored} scored questions, {unscored} unscored questions, {held} held questions, '
           f'{len(snapshot["contexts"])} shared passages, {len(snapshot["figures"])} figures, '
           f'{len(snapshot["attempts"])} attempts')
 

@@ -37,7 +37,7 @@ function restoreQuestion(question, categories, paths) {
     const {options, correct, curriculum, option_labels: labels} = question;
     valid(Array.isArray(options) && integer(options.length, 2, 5)
         && options.every(value => string(value, 4000) && (value || question.question_images?.length))
-        && integer(correct, 0, options.length - 1));
+        && (correct === null || integer(correct, 0, options.length - 1)));
     result.options = options;
     result.correct = correct;
 
@@ -74,6 +74,10 @@ function restoreQuestion(question, categories, paths) {
             result[field] = figures(question[field], field === 'option_images');
             if (field === 'option_images') valid(result[field].length === options.length);
         }
+    }
+    if (correct === null) {
+        valid(result.image_only === true && result.review_reason?.trim() && result.question_images?.length && result.answer_images?.length
+            && result.option_images?.length === options.length && result.option_images.every(Boolean));
     }
     if (question.context_pages !== undefined) {
         valid(Array.isArray(question.context_pages) && question.context_pages.length <= 30

@@ -19,7 +19,7 @@ const ACTIVE_FIELDS = [
     'id', 'group', 'category', 'source_set', 'number', 'printed_page', 'prompt',
     'options', 'option_labels', 'option_images', 'question_images', 'question_in_image',
     'shared_context', 'printed_context_pages', 'curriculum', 'curriculum_tags', 'source_pdf',
-    'image_only',
+    'image_only', 'unscored',
 ];
 
 export function integer(value, min, max) {
@@ -76,6 +76,8 @@ export function publicAttempt(attempt) {
         ...attempt,
         questions: attempt.questions.map(question => {
             const ref = references(question);
+            if (question.correct === null) ref.unscored = true;
+            else delete ref.unscored;
             if (attempt.finished !== null) return ref;
             return Object.fromEntries(ACTIVE_FIELDS
                 .filter(field => Object.hasOwn(ref, field))
@@ -85,7 +87,7 @@ export function publicAttempt(attempt) {
 }
 
 export function buildOverview(bank, curriculum) {
-    const catalog = new Map(curriculum.map(node => [node.id, {...node, count: 0, review: 0}]));
+    const catalog = new Map(curriculum.map(node => [node.id, {...node, count: 0, review: 0, unscored: 0}]));
     const sets = new Map();
     let heldImages = 0;
     for (const {data, enabled} of bank) {
@@ -93,13 +95,13 @@ export function buildOverview(bank, curriculum) {
         if (!path.length) continue;
         for (const topic of path) {
             const node = catalog.get(topic);
-            if (node) node[enabled ? 'count' : 'review']++;
+            if (node) node[!enabled ? 'review' : data.correct === null ? 'unscored' : 'count']++;
         }
         if (!enabled) {
             if (data.image_only) heldImages++;
             continue;
         }
-        if (path.includes('accuracy') && data.source_set) {
+        if (data.correct !== null && path.includes('accuracy') && data.source_set) {
             if (!sets.has(data.source_set)) {
                 sets.set(data.source_set, {id: data.source_set, label: data.source_set, count: 0, counts: {}});
             }
@@ -133,12 +135,13 @@ function balance(topics, capacities, count) {
 
 export function examPlan(bank, curriculum, data) {
     const paths = topicPaths(curriculum);
-    const {categories, count, accuracy_sets: accuracySets = [], preset = false} = data;
+    const {categories, count, accuracy_sets: accuracySets = [], preset = false, include_unscored: includeUnscored = false} = data;
     if (!Array.isArray(categories) || !integer(categories.length, 1, 100)
         || categories.some(topic => !paths.has(topic))
         || !Array.isArray(accuracySets) || accuracySets.length > 6
         || accuracySets.some(set => typeof set !== 'string' || !ACCURACY_SET.test(set))
-        || typeof preset !== 'boolean' || (!preset && !integer(count, 1, 500))) {
+        || typeof preset !== 'boolean' || typeof includeUnscored !== 'boolean'
+        || (!preset && !integer(count, 1, 500))) {
         throw new ApiError('ตรวจหมวดและจำนวนข้อสอบอีกครั้ง');
     }
 
@@ -152,7 +155,7 @@ export function examPlan(bank, curriculum, data) {
     for (const {data: question, enabled} of bank) {
         const path = question.curriculum ?? [];
         const topic = path.find(node => selected.has(node));
-        if (enabled && topic && !(path.includes('accuracy') && accuracySets.length
+        if (enabled && (includeUnscored || question.correct !== null) && topic && !(path.includes('accuracy') && accuracySets.length
             && !accuracySets.includes(question.source_set))) {
             pools.get(topic).push(question);
         }
