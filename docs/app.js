@@ -818,6 +818,65 @@ function confirmClearHistory(preview, render) {
     }
 }
 
+function confirmDeleteHistory(row, info) {
+    const dialog = el('dialog', undefined, 'clear-dialog');
+    const finished = date(row.finished);
+    const title = el('h2', 'ลบรอบสอบนี้');
+    title.id = 'delete-history-title';
+    const description = el('p', finished + ' · คะแนน ' + info.correct + ' / ' + info.total);
+    description.id = 'delete-history-description';
+    const warning = el('p', 'ผลรอบนี้จะถูกนำออกจากประวัติและการคำนวณสถิติในแดชบอร์ด การลบนี้ย้อนกลับไม่ได้', 'muted');
+    warning.id = 'delete-history-warning';
+    const feedback = el('p', '', 'dialog-error');
+    feedback.setAttribute('role', 'alert');
+    dialog.setAttribute('aria-labelledby', title.id);
+    dialog.setAttribute('aria-describedby', description.id + ' ' + warning.id);
+    let pending = false;
+    const close = () => { dialog.close(); dialog.remove(); };
+    const cancel = button('ยกเลิก', close);
+    const confirm = button('ยืนยันลบรอบนี้', async () => {
+        if (pending) return;
+        pending = true;
+        cancel.disabled = confirm.disabled = true;
+        confirm.textContent = 'กำลังลบ…';
+        feedback.textContent = '';
+        try {
+            const response = await api('history/delete', {id: row.id});
+            if (!dialog.isConnected) return;
+            state.history = state.history.filter(entry => entry.id !== row.id);
+            try {
+                const overview = await api('overview');
+                if (dialog.isConnected) state = overview;
+            } catch { /* Keep the confirmed change until the next successful reload. */ }
+            if (!dialog.isConnected) return;
+            close();
+            history();
+            const heading = content.querySelector('h1');
+            heading.tabIndex = -1;
+            heading.focus({preventScroll: true});
+            message(response.deleted ? 'ลบรอบสอบเรียบร้อยแล้ว' : 'รอบสอบนี้ไม่อยู่ในประวัติแล้ว');
+        } catch (error) {
+            if (dialog.isConnected) {
+                feedback.textContent = error.name === 'TypeError'
+                    ? 'เชื่อมต่อไม่ได้ กรุณาลองลบรอบสอบอีกครั้ง'
+                    : error.message;
+            }
+        } finally {
+            pending = false;
+            cancel.disabled = confirm.disabled = false;
+            confirm.textContent = 'ยืนยันลบรอบนี้';
+        }
+    }, 'btn danger');
+    dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        if (!pending) close();
+    });
+    dialog.append(title, description, warning, feedback, box('row dialog-actions', cancel, confirm));
+    content.append(dialog);
+    dialog.showModal();
+    cancel.focus();
+}
+
 function history() {
     const catalog = curriculumCatalog();
     const list = box('card');
@@ -851,11 +910,13 @@ function history() {
     if (!state.history.length) list.append(el('p', 'ยังไม่มีประวัติ เมื่อส่งข้อสอบแล้วผลจะปรากฏที่นี่', 'muted'));
     state.history.forEach(row => {
         const info = totals(row.stats);
-        list.append(box('between item', box('', el('strong', date(row.finished)),
+        const remove = button('ลบรอบนี้', () => confirmDeleteHistory(row, info), 'btn danger-outline');
+        remove.setAttribute('aria-label', 'ลบรอบนี้ ' + date(row.finished));
+        list.append(box('between item history-row', box('', el('strong', date(row.finished)),
             el('p', row.categories.length === 1 ? curriculumNames(row.categories, catalog) : 'สอบรวม ' + row.categories.length + ' หมวด', 'muted'),
             el('small', 'ใช้เวลา ' + duration(row.finished - row.started) + ' · เว้นว่าง ' + (info.total - info.answered) + ' ข้อ')),
-            box('row', el('strong', info.correct + ' / ' + info.total), button('ดูผลสอบ',
-                () => act(async () => results(await api('attempts/' + row.id)))))));
+            box('row history-actions', el('strong', info.correct + ' / ' + info.total), button('ดูผลสอบ',
+                () => act(async () => results(await api('attempts/' + row.id)))), remove)));
     });
     setView('history', heading('ประวัติการสอบ', 'เปิดผลและทบทวนคำตอบของแต่ละรอบ'), list);
 }

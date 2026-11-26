@@ -84,6 +84,9 @@ function supabase({projectUrl, serviceKey, fetcher}) {
         session: (owner, action, data = {}, attempt = null) => call('/rest/v1/rpc/baac_session', {
             p_owner: owner, p_action: action, p_attempt: attempt, p_data: data,
         }),
+        deleteAttempt: (owner, attempt) => call('/rest/v1/rpc/baac_delete_attempt', {
+            p_owner: owner, p_attempt: attempt,
+        }),
         sign: async (paths, expiresIn) => {
             const results = await call('/storage/v1/object/sign/' + BUCKET, {paths, expiresIn});
             return results.flatMap(({path, signedURL}) => (
@@ -137,6 +140,12 @@ async function route(db, owner, {method, path, body}) {
         if (method === 'GET') return (await db.session(owner, 'backup')).value;
         const prepared = importBackup(body, Math.floor(Date.now() / 1000), await db.curriculum());
         return (await db.session(owner, 'import', prepared)).value;
+    }
+    if (method === 'POST' && path === 'history/delete') {
+        if (typeof body.id !== 'string' || !UUID.test(body.id)) {
+            throw new ApiError('หมายเลขรอบสอบไม่ถูกต้อง');
+        }
+        return await db.deleteAttempt(owner, body.id);
     }
     if (method === 'POST' && path === 'history/clear-preview') {
         return (await db.session(owner, 'clear-preview')).value;
